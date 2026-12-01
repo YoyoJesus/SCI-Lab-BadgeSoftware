@@ -136,6 +136,22 @@ are correlated. If no model has been uploaded, `candidate` is the paper rule,
 so those reports will describe the same detector. Train/test separation and
 additional recordings are still needed to measure generalization.
 
+### Compare replay settings
+
+Run each replay with a separate output file. Merge each replay CSV with the
+same observer intervals and the same alignment options, then score the merged
+CSV using `auto_activity_label`:
+
+```powershell
+.\run.bat merge outputs/replay_short_turns.csv outputs/reference.csv --output outputs/short_turns_labeled.csv
+.\run.bat evaluate outputs/short_turns_labeled.csv --prediction auto_activity_label --output outputs/short_turns_report.json
+```
+
+Compare precision, recall, and `scored_coverage` in `by_badge` across the reports.
+Coverage is the fraction of captured rows with a known observer label. Sequence
+gaps reduce the data available for scoring. Replay assigns a single speaker at a
+time, so an observer can mark concurrent speech that replay cannot fully match.
+
 ## Train the hybrid model
 
 Repeat collection and annotation for separate sessions, then:

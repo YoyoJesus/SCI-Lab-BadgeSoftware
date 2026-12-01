@@ -44,6 +44,7 @@ PLOTS = [
 PREDICTIONS = {'speech_score', 'candidate', 'model_score'}
 REVIEW_ONLY = {'observer_label'}
 COLUMNS = ('badge', 'device', 'link', 'rate', 'received', 'gaps', 'drops', 'candidate', 'model')
+LOSS_WARNING_THRESHOLD = 0.10
 
 
 def candidate_state(row: dict) -> str:
@@ -58,7 +59,6 @@ class PlotHistory:
     def __init__(self, max_samples: int = 12000) -> None:
         self.rows: dict[str, deque] = defaultdict(lambda: deque(maxlen=max_samples))
         self.counts: dict[str, int] = defaultdict(int)
-        self.gaps: dict[str, int] = defaultdict(int)
         self.first_drops: dict[str, int] = {}
 
     def add(self, badge: str, rows: list[dict]) -> None:
@@ -66,7 +66,6 @@ class PlotHistory:
             self.first_drops.setdefault(badge, rows[0]['late_samples'])
         self.rows[badge].extend(rows)
         self.counts[badge] += len(rows)
-        self.gaps[badge] += sum(row['seq_gap'] for row in rows)
 
     def rate(self, badge: str) -> float:
         rows = self.rows[badge]
@@ -111,6 +110,8 @@ class SpeakerViewer:
         self.people: dict[str, tk.StringVar] = {}
         self.people_badges: list[str] = []
         self.links: dict[str, str] = {}
+        self.capture_loss: dict[str, float] = {}
+        self.capture_loss_final = False
         self.review: Optional[Recording] = None
         self.review_end = tk.DoubleVar(value=0)
         self.session = tk.StringVar(value='session_01')
@@ -178,7 +179,7 @@ class SpeakerViewer:
         ttk.Label(self.reference_pane, text='Observer labels become available once the badges connect. '
                   'Prediction charts are hidden while the observer panel is open.', wraplength=360, padding=16).pack(anchor='w')
         self.table = ttk.Treeview(self.monitor_pane, columns=COLUMNS, show='headings', height=3)
-        for name, label, width in zip(COLUMNS, ['Badge', 'Device', 'Link', 'Acquired Hz', 'Received', 'Seq gaps', 'New drops',
+        for name, label, width in zip(COLUMNS, ['Badge', 'Device', 'Link', 'Acquired Hz', 'Received', 'Sample loss', 'New drops',
                                                 'Candidate', 'Model'], [70, 120, 90, 80, 75, 65, 75, 90, 100]):
             self.table.heading(name, text=label)
             self.table.column(name, width=width, minwidth=50, stretch=True)
@@ -287,6 +288,9 @@ class SpeakerViewer:
         self.preview_skips = 0
         self.table.delete(*self.table.get_children())
         self.links = {}
+        self.capture_loss.clear()
+        self.capture_loss_final = False
+        self.table.heading('gaps', text='Sample loss')
         if self.observer and not self.observer.closed:
             self.observer.close()
         self.session_dir = self.output_root / f'{recording_id}_{datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")}'
@@ -439,7 +443,12 @@ class SpeakerViewer:
                     self.status.set(f'Recording; observer labels unavailable: {error}')
             elif kind == 'link':
                 self.links[data['badge']] = data['state']
+            elif kind == 'capture_health':
+                self.capture_loss[data['badge']] = data['loss']
             elif kind == 'finished':
+                self.capture_loss = data['loss']
+                self.capture_loss_final = True
+                self.table.heading('gaps', text='Total loss')
                 self.saved.set(f'Saved {data["samples"]:,} samples to {Path(data["raw_path"]).name}')
             elif kind == 'review_loaded':
                 self.review_button.configure(state='normal')
@@ -479,14 +488,18 @@ class SpeakerViewer:
         for badge in sorted(set(self.links) | set(self.history.rows)):
             rows = self.history.rows.get(badge)
             device, link = self.badge_devices.get(badge, ''), self.links.get(badge, '')
+            loss = self.capture_loss.get(badge)
+            loss_text = 'Unavailable' if loss is None else f'{loss:.1%}'
+            if loss is not None and loss >= LOSS_WARNING_THRESHOLD and not self.capture_loss_final:
+                loss_text = f'High: {loss_text}'
             if rows:
                 row = rows[-1]
                 values = (badge, device, link, f'{self.history.rate(badge):.1f}',
-                          f'{self.history.counts[badge]:,}', self.history.gaps[badge],
+                          f'{self.history.counts[badge]:,}', loss_text,
                           (row['late_samples'] - self.history.first_drops[badge]) & 0xFFFFFFFF,
                           candidate_state(row), row['model_id'])
             else:
-                values = (badge, device, link) + ('',) * 6
+                values = (badge, device, link, '', '', loss_text, '', '', '')
             if self.table.exists(badge):
                 self.table.item(badge, values=values)
             else:

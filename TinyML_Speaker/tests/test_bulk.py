@@ -237,3 +237,16 @@ def test_flashed_badge_names_become_stable_ids():
     from pipeline import DEFAULT_BADGE_NAME, badge_ids
     assert badge_ids(['red', None, DEFAULT_BADGE_NAME, 'bad name!']) == ['red', 'badge_02', 'badge_03', 'badge_04']
     assert badge_ids(['same', 'same', 'badge_01']) == ['badge_01', 'badge_02', 'badge_01_x']
+
+
+def test_capture_health_uses_acquisition_time_and_reports_session_loss():
+    from pipeline import CaptureHealth
+
+    health = CaptureHealth()
+    health.add([{'device_ms': 0, 'seq_gap': 0}, {'device_ms': 5000, 'seq_gap': 10}])
+    assert health.recent_loss is None
+    health.add([{'device_ms': 15000, 'seq_gap': 0}])
+    assert health.recent_loss == 10 / 13
+    health.add([{'device_ms': 20000, 'seq_gap': 0}, {'device_ms': 30000, 'seq_gap': 0}])
+    assert health.recent_loss == 0
+    assert health.session_loss == 10 / 15

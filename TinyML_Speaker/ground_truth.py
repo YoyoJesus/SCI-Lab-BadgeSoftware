@@ -135,10 +135,15 @@ def evaluate_reference(frame: pd.DataFrame, prediction: str = 'candidate') -> di
         raise ValueError('Invalid reference label')
     known = frame.activity_label.isin(['active', 'not_active'])
     values = frame.loc[known, prediction]
-    if not values.isin([True, False, 0, 1]).all():
-        raise ValueError('Predictions must be binary flags on annotated rows')
+    if prediction == 'auto_activity_label':
+        if not values.isin(['active', 'not_active']).all():
+            raise ValueError('Replay predictions must be active or not_active on annotated rows')
+        predicted = values.eq('active')
+    else:
+        if not values.isin([True, False, 0, 1]).all():
+            raise ValueError('Predictions must be binary flags on annotated rows')
+        predicted = values.astype(bool)
     active = frame.loc[known, 'activity_label'].eq('active')
-    predicted = values.astype(bool)
     tp = int((active & predicted).sum())
     tn = int((~active & ~predicted).sum())
     fp = int((~active & predicted).sum())
@@ -148,6 +153,7 @@ def evaluate_reference(frame: pd.DataFrame, prediction: str = 'candidate') -> di
         return numerator / denominator if denominator else None
 
     return {'prediction': prediction, 'total_rows': len(frame), 'annotated_rows': int(known.sum()),
+            'scored_coverage': ratio(int(known.sum()), len(frame)),
             'unknown_rows': int((~known).sum()), 'confusion_matrix': [[tn, fp], [fn, tp]],
             'matrix_order': ['not_active', 'active'], 'precision': ratio(tp, tp + fp),
             'recall': ratio(tp, tp + fn), 'specificity': ratio(tn, tn + fp),

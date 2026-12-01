@@ -272,6 +272,35 @@ def badge_ids(names: list[Optional[str]]) -> list[str]:
     return ids
 
 
+class CaptureHealth:
+    """Track sequence gaps in saved rows independently of the plot queue."""
+
+    def __init__(self) -> None:
+        self.received = self.missing = 0
+        self.window_received = self.window_missing = 0
+        self.window_start: Optional[int] = None
+        self.recent_loss: Optional[float] = None
+
+    @property
+    def session_loss(self) -> Optional[float]:
+        total = self.received + self.missing
+        return self.missing / total if total else None
+
+    def add(self, rows: list[dict]) -> None:
+        for row in rows:
+            tick, gap = row['device_ms'], row['seq_gap']
+            self.received += 1
+            self.missing += gap
+            self.window_received += 1
+            self.window_missing += gap
+            if self.window_start is None:
+                self.window_start = tick
+            if (tick - self.window_start) & 0xFFFFFFFF >= 15000:
+                self.recent_loss = self.window_missing / (self.window_received + self.window_missing)
+                self.window_start = tick
+                self.window_received = self.window_missing = 0
+
+
 async def receive(args: argparse.Namespace, on_event: Optional[Callable[[str, dict], None]] = None,
                   stop_event: Optional[Event] = None) -> None:
     from bleak import BleakClient, BleakScanner
@@ -291,6 +320,7 @@ async def receive(args: argparse.Namespace, on_event: Optional[Callable[[str, di
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
     raw_path = output / f'{stamp}_raw.csv'
     sessions: dict[str, BulkSession] = {}
+    health: dict[str, CaptureHealth] = {}
     controlled: dict[str, BleakClient] = {}
     errors: list[str] = []
     clients: dict[str, BleakClient] = {}
@@ -319,6 +349,13 @@ async def receive(args: argparse.Namespace, on_event: Optional[Callable[[str, di
                     sample_count += 1
                 handle.flush()
                 if received:
+                    if badge not in health:
+                        health[badge] = CaptureHealth()
+                    tracker = health[badge]
+                    previous_loss = tracker.recent_loss
+                    tracker.add(received)
+                    if tracker.recent_loss != previous_loss:
+                        emit('capture_health', {'badge': badge, 'loss': tracker.recent_loss})
                     emit('samples', {'badge': badge, 'rows': received})
             except (ValueError, OSError) as error:
                 errors.append(f'{badge}: {error}')
@@ -427,7 +464,8 @@ async def receive(args: argparse.Namespace, on_event: Optional[Callable[[str, di
                     label_frame(pd.read_csv(raw_path)).to_csv(labeled, index=False)
                     print(f'Labeled CSV: {labeled}')
                 print(f'Saved {sample_count} samples')
-                emit('finished', {'raw_path': str(raw_path), 'samples': sample_count})
+                emit('finished', {'raw_path': str(raw_path), 'samples': sample_count,
+                                  'loss': {badge: tracker.session_loss for badge, tracker in health.items()}})
 
 
 def main() -> None:
@@ -475,7 +513,8 @@ def main() -> None:
     combiner.add_argument('--report', help='Also write observer agreement as JSON')
     evaluation = commands.add_parser('evaluate', help='Compare predictions against human reference only')
     evaluation.add_argument('csv')
-    evaluation.add_argument('--prediction', choices=['candidate', 'paper_candidate'], default='candidate')
+    evaluation.add_argument('--prediction', choices=['candidate', 'paper_candidate', 'auto_activity_label'],
+                            default='candidate')
     evaluation.add_argument('--output', required=True)
     viewer = commands.add_parser('viewer', help='Open the live BLE dashboard and independent observer tab')
     viewer.add_argument('--demo', action='store_true', help='Show explicitly labeled synthetic data without BLE')
@@ -521,7 +560,15 @@ def main() -> None:
             print(f'Wrote {target}. Observer agreement: {json.dumps(agreement, indent=2)}')
         elif args.command == 'evaluate':
             from ground_truth import evaluate_reference
-            report = evaluate_reference(pd.read_csv(args.csv), args.prediction)
+            frame = pd.read_csv(args.csv)
+            report = evaluate_reference(frame, args.prediction)
+            if args.prediction == 'auto_activity_label':
+                if 'Badge_Name' not in frame or frame.Badge_Name.isna().any():
+                    raise ValueError('Replay evaluation needs a Badge_Name on every row')
+                report['by_badge'] = {
+                    badge: evaluate_reference(rows, args.prediction)
+                    for badge, rows in frame.groupby('Badge_Name')
+                }
             target = Path(args.output)
             target.parent.mkdir(parents=True, exist_ok=True)
             with target.open('x', encoding='utf-8') as handle:
