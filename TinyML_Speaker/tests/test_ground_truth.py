@@ -142,3 +142,33 @@ def test_merge_and_evaluate_cli_end_to_end(tmp_path):
     result = json.loads(report.read_text())
     assert result['annotated_rows'] == 2
     assert result['confusion_matrix'] == [[1, 0], [0, 1]]
+
+
+def test_evaluate_cli_reports_replayed_turns_by_badge(tmp_path, monkeypatch):
+    import json
+    from pipeline import main
+
+    source, output = tmp_path / 'labeled.csv', tmp_path / 'report.json'
+    pd.DataFrame({
+        'Badge_Name': ['a', 'a', 'a', 'b'],
+        'activity_label': ['active', 'not_active', 'unknown', 'unknown'],
+        'auto_activity_label': ['active', 'active', 'not_active', 'active'],
+    }).to_csv(source, index=False)
+    monkeypatch.setattr('sys.argv', [
+        'pipeline.py', 'evaluate', str(source), '--prediction', 'auto_activity_label',
+        '--output', str(output),
+    ])
+    main()
+    report = json.loads(output.read_text())
+    assert report['scored_coverage'] == .5
+    assert report['by_badge']['a']['precision'] == .5
+    assert report['by_badge']['a']['recall'] == 1
+    assert report['by_badge']['a']['scored_coverage'] == pytest.approx(2 / 3)
+    assert report['by_badge']['b']['scored_coverage'] == 0
+    assert report['by_badge']['b']['recall'] is None
+
+
+def test_replay_evaluation_rejects_invalid_assignment():
+    frame = pd.DataFrame({'activity_label': ['active'], 'auto_activity_label': ['unknown']})
+    with pytest.raises(ValueError, match='Replay predictions'):
+        evaluate_reference(frame, 'auto_activity_label')

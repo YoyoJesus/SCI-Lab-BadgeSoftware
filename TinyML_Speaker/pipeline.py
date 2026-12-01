@@ -513,7 +513,8 @@ def main() -> None:
     combiner.add_argument('--report', help='Also write observer agreement as JSON')
     evaluation = commands.add_parser('evaluate', help='Compare predictions against human reference only')
     evaluation.add_argument('csv')
-    evaluation.add_argument('--prediction', choices=['candidate', 'paper_candidate'], default='candidate')
+    evaluation.add_argument('--prediction', choices=['candidate', 'paper_candidate', 'auto_activity_label'],
+                            default='candidate')
     evaluation.add_argument('--output', required=True)
     viewer = commands.add_parser('viewer', help='Open the live BLE dashboard and independent observer tab')
     viewer.add_argument('--demo', action='store_true', help='Show explicitly labeled synthetic data without BLE')
@@ -559,7 +560,15 @@ def main() -> None:
             print(f'Wrote {target}. Observer agreement: {json.dumps(agreement, indent=2)}')
         elif args.command == 'evaluate':
             from ground_truth import evaluate_reference
-            report = evaluate_reference(pd.read_csv(args.csv), args.prediction)
+            frame = pd.read_csv(args.csv)
+            report = evaluate_reference(frame, args.prediction)
+            if args.prediction == 'auto_activity_label':
+                if 'Badge_Name' not in frame or frame.Badge_Name.isna().any():
+                    raise ValueError('Replay evaluation needs a Badge_Name on every row')
+                report['by_badge'] = {
+                    badge: evaluate_reference(rows, args.prediction)
+                    for badge, rows in frame.groupby('Badge_Name')
+                }
             target = Path(args.output)
             target.parent.mkdir(parents=True, exist_ok=True)
             with target.open('x', encoding='utf-8') as handle:
