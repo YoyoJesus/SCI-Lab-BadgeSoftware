@@ -43,9 +43,14 @@ validate sensor performance. The screenshots below use this mode.
 5. Click **Stop and save** to stop the badge, drain its buffer, and disconnect.
    Closing during a capture requests this same drain before the window exits.
 
-The monitor shows measured rate from acquisition timestamps, received row counts,
-sequence gaps, and new device drops relative to the first displayed row. The
-plot history is bounded to 12,000 rows per badge and thinned to about 2,000 points
+The monitor shows measured rate from acquisition timestamps, preview row counts,
+and new device drops relative to the first displayed row. Sample loss comes from
+sequence gaps in the recorded stream. It updates after each completed 15-second
+acquisition window and shows `High` at 10% loss or more. When recording stops,
+`Total loss` shows the percentage over the full recording for each badge. Gaps
+can only be counted when a later sample arrives.
+
+Plot history is bounded to 12,000 rows per badge and thinned to about 2,000 points
 per trace. If the display queue falls behind, a footer message reports skipped
 preview batches; CSV recording happens before plot delivery. Sensor traces from different
 badges share their estimated UTC acquisition timeline, rather than aligning
