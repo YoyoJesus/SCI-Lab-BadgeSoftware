@@ -13,6 +13,8 @@ engagement, from features of those recordings, trained on the survey answers.
   months. That supports a small, regularized model on hand-built features, not a
   model that learns from raw streams.
 - The phone videos have no audio track. Video features are visual only.
+- Only the meeting's main person wears the E4, on purpose. Their badge is
+  required in `meeting.json` and adds main-person speaking features.
 - The E4 EDA channel was empty in every session so far; BVP comes from a
   community decoder and is not clinically validated.
 - Clocks: legacy badge CSVs use naive PC-local receipt time; v2 raw CSVs use UTC

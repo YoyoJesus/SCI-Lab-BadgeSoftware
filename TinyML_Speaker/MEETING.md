@@ -24,10 +24,11 @@ The E4 recorder's folder names do not match local time; the files' Unix
 timestamps are used instead. A video that was never finalized (no stop event)
 is reported and skipped.
 
-When an E4 folder is given, wrist motion is correlated with each badge's motion.
-The wearer's badge usually stands out (on October 30, 2026, Badge01 at r = 0.39,
-the others below 0.18, best lag 0.4 s). Confirm who wore the E4, then set
-`e4.badge` in `meeting.json` so their wristband features join their row.
+Only the meeting's main person wears the E4. Pass their badge with `--e4-badge`,
+or set `e4.badge` in `meeting.json`; features refuse to run on a meeting with an
+E4 folder and no main person. To help confirm it, wrist motion is correlated
+with each badge's motion, and the wearer's badge usually stands out (on October
+30, 2026, Badge01 at r = 0.39, the others below 0.18, best lag 0.4 s).
 
 ## 2. Video motion
 
@@ -75,7 +76,9 @@ time all sources share:
 - **Badges**, from replayed 500 ms speaker labels: speaking fraction, turns and
   speaker switches per minute, mean turn length, Gini and entropy of speaking
   time, and per person speaking share, turns, mean sound, and badge motion.
-- **E4**, for the wearer: heart rate mean and spread and RMSSD from BVP peaks,
+- **Main person**: their speaking share, turns per minute, and speaking share
+  relative to the other participants' average.
+- **E4**, for the main person: heart rate mean and spread and RMSSD from BVP peaks,
   wrist motion, and temperature change. BVP comes from a community decoder and
   is not clinically validated. EDA has been empty in every session so far.
 - **Video**: motion mean, spread, and 90th percentile, plus per-person motion

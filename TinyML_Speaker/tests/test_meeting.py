@@ -142,6 +142,18 @@ def test_meeting_folder_produces_features_and_scores(tmp_path):
     by_badge = {row['Badge_Name']: row for row in people}
     assert by_badge['Badge01']['person_score'] == 7 and 'e4_wrist_motion_mean' in by_badge['Badge01']
     assert 'e4_wrist_motion_mean' not in by_badge['Badge02']
+    assert meeting['main_speaking_share'] == by_badge['Badge01']['speaking_share']
+    assert meeting['main_share_vs_others'] == pytest.approx(
+        by_badge['Badge01']['speaking_share'] / by_badge['Badge02']['speaking_share'])
+
+
+def test_meeting_with_e4_needs_the_main_person(tmp_path):
+    folder = synthetic_meeting(tmp_path)
+    config = json.loads((folder / 'meeting.json').read_text())
+    config['e4']['badge'] = None
+    (folder / 'meeting.json').write_text(json.dumps(config))
+    with pytest.raises(ValueError, match='main person'):
+        meeting_tables(folder)
 
 
 def test_video_motion_measures_change_per_region(tmp_path):

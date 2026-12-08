@@ -611,7 +611,7 @@ def main() -> None:
             print(json.dumps({key: report[key] for key in ('spans_utc', 'overlap_utc', 'overlap_s')}, indent=2))
             if report.get('wrist_correlation') and not args.e4_badge:
                 best = max(report['wrist_correlation'].items(), key=lambda item: item[1]['best_r'])
-                print(f'Wrist motion matches {best[0]} best (r={best[1]["best_r"]}). Confirm who wore the E4 and set '
+                print(f'Wrist motion matches {best[0]} best (r={best[1]["best_r"]}). Confirm the main person wore the E4 and set '
                       'e4.badge in meeting.json.')
             print(f'Wrote {Path(args.folder) / "meeting.json"} and alignment.json')
         elif args.command == 'meeting-video':

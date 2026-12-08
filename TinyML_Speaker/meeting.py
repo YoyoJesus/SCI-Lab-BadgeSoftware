@@ -461,11 +461,21 @@ def meeting_tables(folder: Path) -> tuple[dict, list[dict]]:
     meeting, people = speaking_features(labeled, names, minutes)
     meeting = {'meeting_id': config['meeting_id'], 'minutes': minutes, 'participants': len(names), **meeting}
     if sources['e4_folder']:
+        main = sources['e4_badge']
+        if main not in people:
+            raise ValueError(f'{folder}: set e4.badge in meeting.json to the main person\'s badge '
+                             f'(one of {", ".join(names)})')
+        others = [people[badge]['speaking_share'] for badge in names if badge != main]
+        meeting.update({
+            'main_speaking_share': people[main]['speaking_share'],
+            'main_turns_per_min': people[main]['turns_per_min'],
+            'main_share_vs_others': (people[main]['speaking_share'] / np.mean(others)
+                                     if others and np.mean(others) > 0 else float('nan')),
+        })
         tables = {name: _clip(table, start, end) for name, table in load_e4(sources['e4_folder']).items()}
         wearer = e4_features(tables)
         meeting.update({f'e4_{key}': value for key, value in wearer.items()})
-        if sources['e4_badge'] in people:
-            people[sources['e4_badge']].update({f'e4_{key}': value for key, value in wearer.items()})
+        people[main].update({f'e4_{key}': value for key, value in wearer.items()})
     motion_path = folder / 'video_motion.csv'
     if motion_path.exists():
         motion = pd.read_csv(motion_path)
