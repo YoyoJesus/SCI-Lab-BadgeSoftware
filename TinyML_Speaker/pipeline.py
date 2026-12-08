@@ -230,10 +230,19 @@ def replay(args: argparse.Namespace, *, speaking_fraction: float = SPEAKING_FRAC
     output.parent.mkdir(parents=True, exist_ok=True)
     timing = dict(speaking_fraction=speaking_fraction, min_speaking_bins=min_speaking_bins,
                   centered_vote=centered_vote)
-    if set(FIELDS) <= set(frame):
-        label_frame(frame, **timing).to_csv(output, index=False, mode='x')
+    stored = set(FIELDS) <= set(frame)
+    replay_frame(frame, **timing).to_csv(output, index=False, mode='x')
+    if stored:
         print(f'Wrote {output} from stored badge candidates.')
-        return
+    else:
+        print(f'Wrote {output}; causal adaptation, not an exact historical reproduction.')
+
+
+def replay_frame(frame: pd.DataFrame, **timing) -> pd.DataFrame:
+    """Label speakers, using stored badge candidates when present, otherwise the causal detector."""
+    if set(FIELDS) <= set(frame):
+        return label_frame(frame, **timing)
+    frame = frame.copy()
     frame['Timestamp'] = pd.to_datetime(frame['Timestamp'], utc=True, format='ISO8601')
     result = []
     for _, group in frame.groupby('Badge_Name'):
@@ -254,8 +263,7 @@ def replay(args: argparse.Namespace, *, speaking_fraction: float = SPEAKING_FRAC
             result.append(row)
     if not result:
         raise ValueError('No readings to replay')
-    label_frame(pd.DataFrame(result), **timing).to_csv(output, index=False, mode='x')
-    print(f'Wrote {output}; causal adaptation, not an exact historical reproduction.')
+    return label_frame(pd.DataFrame(result), **timing)
 
 
 def badge_ids(names: list[Optional[str]]) -> list[str]:
@@ -518,6 +526,24 @@ def main() -> None:
     evaluation.add_argument('--output', required=True)
     viewer = commands.add_parser('viewer', help='Open the live BLE dashboard and independent observer tab')
     viewer.add_argument('--demo', action='store_true', help='Show explicitly labeled synthetic data without BLE')
+    init = commands.add_parser('meeting-init', help='Create a meeting folder linking badge, E4, and video recordings')
+    init.add_argument('folder')
+    init.add_argument('--badges', required=True, help='Badge CSV (legacy collector or v2 raw)')
+    init.add_argument('--badge-timezone', help='Timezone of the recording PC for CSVs without one, e.g. America/New_York')
+    init.add_argument('--e4', help='E4 recorder session folder')
+    init.add_argument('--e4-badge', help='Badge worn by the E4 wearer')
+    init.add_argument('--video', help='Video file (default: video.mp4 in the E4 folder)')
+    init.add_argument('--meeting-id')
+    video_parser = commands.add_parser('meeting-video', help='Compute per-second video motion for a meeting')
+    video_parser.add_argument('folder')
+    features_parser = commands.add_parser('meeting-features', help='Write meeting and per-person feature tables')
+    features_parser.add_argument('folders', nargs='+')
+    features_parser.add_argument('--output', required=True, help='Folder for meeting_features.csv and person_features.csv')
+    effectiveness = commands.add_parser('meeting-train', help='Evaluate the meeting effectiveness model, leaving one meeting out')
+    effectiveness.add_argument('folders', nargs='+')
+    effectiveness.add_argument('--output', required=True, help='JSON report path')
+    survey_parser = commands.add_parser('survey', help='Open the post-meeting survey for a meeting folder')
+    survey_parser.add_argument('folder')
     args = parser.parse_args()
     if args.command == 'replay':
         if not 0 < args.speaking_fraction <= 1:
@@ -577,6 +603,45 @@ def main() -> None:
         elif args.command == 'viewer':
             from viewer import launch
             launch(demo=args.demo)
+        elif args.command == 'meeting-init':
+            from meeting import init_meeting
+            report = init_meeting(Path(args.folder), Path(args.badges), args.badge_timezone,
+                                  Path(args.e4) if args.e4 else None, args.e4_badge,
+                                  Path(args.video) if args.video else None, args.meeting_id)
+            print(json.dumps({key: report[key] for key in ('spans_utc', 'overlap_utc', 'overlap_s')}, indent=2))
+            if report.get('wrist_correlation') and not args.e4_badge:
+                best = max(report['wrist_correlation'].items(), key=lambda item: item[1]['best_r'])
+                print(f'Wrist motion matches {best[0]} best (r={best[1]["best_r"]}). Confirm the main person wore the E4 and set '
+                      'e4.badge in meeting.json.')
+            print(f'Wrote {Path(args.folder) / "meeting.json"} and alignment.json')
+        elif args.command == 'meeting-video':
+            from meeting import compute_video_motion
+            print(f'Wrote {compute_video_motion(Path(args.folder))}')
+        elif args.command in ('meeting-features', 'meeting-train'):
+            from meeting import feature_tables, train_effectiveness
+            meetings, people = feature_tables([Path(folder) for folder in args.folders])
+            if args.command == 'meeting-features':
+                target = Path(args.output)
+                target.mkdir(parents=True, exist_ok=True)
+                meetings.to_csv(target / 'meeting_features.csv', index=False, mode='x')
+                people.to_csv(target / 'person_features.csv', index=False, mode='x')
+                print(f'Wrote features for {len(meetings)} meetings and {len(people)} participants to {target}')
+            else:
+                report = train_effectiveness(meetings, people)
+                target = Path(args.output)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with target.open('x', encoding='utf-8') as handle:
+                    json.dump(report, handle, indent=2)
+                for level, result in report.items():
+                    print(level, result.get('error') or f'MAE {result["mae_model"]:.2f} vs '
+                                                        f'{result["mae_baseline_training_mean"]:.2f} baseline')
+                print(f'Wrote {target}')
+        elif args.command == 'survey':
+            from meeting import meeting_sources, read_meeting
+            from survey import launch
+            folder = Path(args.folder)
+            names = pd.read_csv(meeting_sources(read_meeting(folder))['badges_csv'], usecols=['Badge_Name'])
+            launch(folder, sorted(names['Badge_Name'].dropna().astype(str).unique()))
         else:
             asyncio.run(receive(args))
     except (ValueError, OSError, ConnectionError) as error:

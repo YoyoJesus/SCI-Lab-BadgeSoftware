@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('setup', 'replay', 'train', 'receive', 'annotate', 'merge', 'evaluate', 'viewer', 'test')]
+    [ValidateSet('setup', 'replay', 'train', 'receive', 'annotate', 'merge', 'evaluate', 'viewer', 'test', 'meeting-init', 'meeting-video', 'meeting-features', 'meeting-train', 'survey')]
     [string]$Action = 'receive',
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$CommandArgs

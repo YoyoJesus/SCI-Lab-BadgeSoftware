@@ -9,6 +9,8 @@ no wearer-detection accuracy or battery-life result is established.
 ## Start on Windows
 
 For the combined live monitor and observer panel, see the [desktop viewer](VIEWER.md).
+To combine badges, an E4 wristband, video, and a post-meeting survey into a
+meeting effectiveness model, see [MEETING.md](MEETING.md).
 After setup, launch it with `.\run_viewer.bat`. The CLI workflow below remains available.
 
 Python 3.9 or later and a BLE adapter are required. From this folder:
