@@ -55,6 +55,26 @@ Each participant picks the badge they wore and rates four statements from 1
 each submission and lists only badges that have not answered. Answers go to
 `survey.csv`, keyed by badge, never by name.
 
+To let everyone answer on their own phone right after the meeting, add `--phone`:
+
+```powershell
+.\run.bat survey outputs/meetings/2026-10-30 --phone
+```
+
+The laptop form opens as usual, with a QR code and link beside it. Phones on
+the same network scan the code and fill in the same four statements. Anyone
+whose phone can't connect answers on the laptop instead. Both write to the same
+`survey.csv`, and a badge that has answered disappears from both lists within a
+few seconds. A second submission for the same badge is rejected, not
+overwritten. Closing the window stops the phone page.
+
+The page uses port 8766 (change it with `--port`) and is plain HTTP. The link
+includes a six-digit code that changes each run, which is the only access
+check, so only use it on a network you trust. Windows Firewall must allow
+inbound connections to Python on that port; on a managed PC, IT may need to add
+the rule. Some campus Wi-Fi networks stop phones from reaching other devices.
+If phones can't load the page, use the laptop form.
+
 1. The meeting reached clear decisions or next steps.
 2. Everyone had a chance to contribute.
 3. The meeting was a good use of my time.

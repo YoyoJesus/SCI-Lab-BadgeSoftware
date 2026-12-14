@@ -4,12 +4,13 @@ from __future__ import annotations
 import tkinter as tk
 from pathlib import Path
 from tkinter import ttk
+from typing import Optional
 
 from meeting import SURVEY_ITEMS, append_survey, load_survey
 
 
 class SurveyForm:
-    def __init__(self, window: tk.Misc, folder: Path, badges: list[str]):
+    def __init__(self, window: tk.Misc, folder: Path, badges: list[str], url: Optional[str] = None):
         self.window = window
         self.folder = folder
         self.badges = badges
@@ -33,7 +34,40 @@ class SurveyForm:
             row=3 + len(SURVEY_ITEMS), column=0, columnspan=8, sticky='w', pady=(10, 0))
         ttk.Button(frame, text='Submit', command=self.submit).grid(
             row=4 + len(SURVEY_ITEMS), column=0, sticky='w', pady=(8, 0))
+        if url:
+            self.show_link(frame, url)
         self.refresh()
+
+    def show_link(self, frame: ttk.Frame, url: str) -> None:
+        import qrcode
+        code = qrcode.QRCode(border=2)
+        code.add_data(url)
+        code.make(fit=True)
+        matrix = code.get_matrix()
+        cell = 6
+        self.qr = tk.Canvas(frame, width=len(matrix) * cell, height=len(matrix) * cell, background='white',
+                            highlightthickness=0)
+        for y, row in enumerate(matrix):
+            for x, dark in enumerate(row):
+                if dark:
+                    self.qr.create_rectangle(x * cell, y * cell, (x + 1) * cell, (y + 1) * cell,
+                                             fill='black', width=0)
+        self.qr.grid(row=1, column=8, rowspan=len(SURVEY_ITEMS) + 2, sticky='n', padx=(24, 0))
+        ttk.Label(frame, text=f'Or scan to answer on your phone:\n{url}', wraplength=220).grid(
+            row=3 + len(SURVEY_ITEMS), column=8, rowspan=2, sticky='n', padx=(24, 0))
+        self.poll()
+
+    def poll(self) -> None:
+        """Drop badges answered on phones from the list without clearing a half-filled form."""
+        if not self.window.winfo_exists():
+            return
+        remaining = self.remaining()
+        self.badge_box.configure(values=remaining)
+        if self.badge.get() and self.badge.get() not in remaining:
+            self.badge.set('')
+        if not remaining:
+            self.status.set('Everyone has answered. You can close this window.')
+        self.window.after(2000, self.poll)
 
     def remaining(self) -> list[str]:
         answered = set(load_survey(self.folder)['Badge_Name'])
@@ -63,7 +97,16 @@ class SurveyForm:
             self.status.set('Saved. Pass the computer to the next person.')
 
 
-def launch(folder: Path, badges: list[str]) -> None:
+def launch(folder: Path, badges: list[str], phone: bool = False, port: Optional[int] = None) -> None:
+    server = None
+    if phone:
+        from phone_survey import PORT, PhoneSurvey
+        server = PhoneSurvey(folder, badges, port=PORT if port is None else port)
+        print(f'Phone survey: {server.url}')
     root = tk.Tk()
-    SurveyForm(root, folder, badges)
-    root.mainloop()
+    SurveyForm(root, folder, badges, server.url if server else None)
+    try:
+        root.mainloop()
+    finally:
+        if server:
+            server.close()

@@ -544,7 +544,12 @@ def main() -> None:
     effectiveness.add_argument('--output', required=True, help='JSON report path')
     survey_parser = commands.add_parser('survey', help='Open the post-meeting survey for a meeting folder')
     survey_parser.add_argument('folder')
+    survey_parser.add_argument('--phone', action='store_true',
+                               help='Also serve the survey to phones on the local network, with a QR code')
+    survey_parser.add_argument('--port', type=int, default=None, help='Port for --phone (default 8766)')
     args = parser.parse_args()
+    if args.command == 'survey' and args.port is not None and not 1 <= args.port <= 65535:
+        survey_parser.error('--port must be between 1 and 65535')
     if args.command == 'replay':
         if not 0 < args.speaking_fraction <= 1:
             replay_parser.error('--speaking-fraction must be greater than 0 and at most 1')
@@ -641,7 +646,7 @@ def main() -> None:
             from survey import launch
             folder = Path(args.folder)
             names = pd.read_csv(meeting_sources(read_meeting(folder))['badges_csv'], usecols=['Badge_Name'])
-            launch(folder, sorted(names['Badge_Name'].dropna().astype(str).unique()))
+            launch(folder, sorted(names['Badge_Name'].dropna().astype(str).unique()), phone=args.phone, port=args.port)
         else:
             asyncio.run(receive(args))
     except (ValueError, OSError, ConnectionError) as error:
