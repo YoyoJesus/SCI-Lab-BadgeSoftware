@@ -5,6 +5,7 @@ import csv
 import json
 import os
 import struct
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -22,6 +23,8 @@ SURVEY_FIELDS = ['Badge_Name', 'q1', 'q2', 'q3', 'q4', 'Saved_UTC']
 MEETING_ITEMS = ['q1', 'q2', 'q3']
 PERSON_ITEM = 'q4'
 MIN_MEETINGS = 3
+# Below this share of 500 ms bins with a speaker, the badges likely did not hear the talk (e.g. left on the table).
+LOW_SPEECH_FRACTION = .1
 MP4_EPOCH = datetime(1904, 1, 1, tzinfo=timezone.utc)
 E4_SENSORS = ('ACC', 'BVP', 'TEMP', 'EDA')
 
@@ -386,6 +389,13 @@ def speaking_features(labeled: pd.DataFrame, badges: list[str], minutes: float) 
     return meeting, people
 
 
+def low_speech_warning(meeting_id: str, speaking_fraction: float) -> Optional[str]:
+    if speaking_fraction >= LOW_SPEECH_FRACTION:
+        return None
+    return (f'Warning: {meeting_id}: a speaker was detected in only {speaking_fraction:.1%} of the meeting. '
+            'Check the badges were pinned to shirts; speaking features for this meeting are unreliable.')
+
+
 def heart_rate(bvp: pd.DataFrame) -> dict:
     """Heart rate from BVP peaks. The E4 BVP decoder is community-built and not clinically validated."""
     empty = {'hr_mean': float('nan'), 'hr_sd': float('nan'), 'rmssd_ms': float('nan')}
@@ -460,6 +470,9 @@ def meeting_tables(folder: Path) -> tuple[dict, list[dict]]:
     labeled['Badge_Name'] = labeled['Badge_Name'].astype(str)
     meeting, people = speaking_features(labeled, names, minutes)
     meeting = {'meeting_id': config['meeting_id'], 'minutes': minutes, 'participants': len(names), **meeting}
+    warning = low_speech_warning(config['meeting_id'], meeting['speaking_fraction'])
+    if warning:
+        print(warning, file=sys.stderr)
     if sources['e4_folder']:
         main = sources['e4_badge']
         if main not in people:

@@ -5,8 +5,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from pathlib import Path
+
 from meeting import (append_survey, heart_rate, init_meeting, leave_one_meeting_out, load_badges, load_e4,
-                     load_survey, meeting_folders, meeting_tables, speaking_features, video_info, video_motion, video_start)
+                     load_survey, low_speech_warning, meeting_folders, meeting_tables, speaking_features, video_info,
+                     video_motion, video_start)
+from pipeline import label_frame
 
 
 def box(kind: bytes, payload: bytes) -> bytes:
@@ -128,7 +132,7 @@ def synthetic_meeting(tmp_path):
     return folder
 
 
-def test_meeting_folder_produces_features_and_scores(tmp_path):
+def test_meeting_folder_produces_features_and_scores(tmp_path, capsys):
     folder = synthetic_meeting(tmp_path)
     config = json.loads((folder / 'meeting.json').read_text())
     assert config['e4']['badge'] == 'Badge01' and config['video'] is None
@@ -139,6 +143,7 @@ def test_meeting_folder_produces_features_and_scores(tmp_path):
     assert meeting['meeting_score'] == 5 and meeting['participants'] == 2
     assert meeting['minutes'] == pytest.approx(2, abs=.05)
     assert 0 < meeting['speaking_fraction'] <= 1
+    assert 'Warning' not in capsys.readouterr().err
     by_badge = {row['Badge_Name']: row for row in people}
     assert by_badge['Badge01']['person_score'] == 7 and 'e4_wrist_motion_mean' in by_badge['Badge01']
     assert 'e4_wrist_motion_mean' not in by_badge['Badge02']
@@ -182,3 +187,25 @@ def test_survey_form_saves_one_person_at_a_time(tmp_path, tk_window):
     form.submit()
     assert list(form.badge_box.cget('values')) == ['Badge02']
     assert load_survey(tmp_path)['Badge_Name'].tolist() == ['Badge01']
+
+
+NOV20 = Path(__file__).resolve().parents[1] / 'outputs/LAB_Meeting_11-20-26'
+
+
+@pytest.mark.skipif(not (NOV20 / 'reference.csv').exists(), reason='Nov 20 tabletop recording is local only')
+def test_tabletop_meeting_with_continuous_speech_is_flagged():
+    """Regression: badges left on the table on Nov 20 detected almost none of the observed speech."""
+    rows = pd.read_csv(NOV20 / '20261120T190016139815Z_raw.csv', nrows=60_000)
+    labeled = label_frame(rows)
+    start, end = labeled['Timestamp'].min(), labeled['Timestamp'].max()
+    reference = pd.read_csv(NOV20 / 'reference.csv', parse_dates=['Start', 'End'])
+    reference = reference[(reference['Start'] >= start) & (reference['End'] <= end)]
+    spoken = reference[reference['activity_label'] == 'active']
+    assert (spoken['End'] - spoken['Start']).dt.total_seconds().sum() > .5 * (end - start).total_seconds()
+    meeting, _ = speaking_features(labeled, ['badge05', 'badge09'], (end - start).total_seconds() / 60)
+    assert meeting['speaking_fraction'] < .1
+    assert 'shirts' in low_speech_warning('2026-11-20-lab', meeting['speaking_fraction'])
+
+
+def test_normal_speech_share_is_not_flagged():
+    assert low_speech_warning('m', .27) is None
