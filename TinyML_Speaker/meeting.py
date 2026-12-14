@@ -5,6 +5,7 @@ import csv
 import json
 import os
 import struct
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -22,6 +23,7 @@ SURVEY_FIELDS = ['Badge_Name', 'q1', 'q2', 'q3', 'q4', 'Saved_UTC']
 MEETING_ITEMS = ['q1', 'q2', 'q3']
 PERSON_ITEM = 'q4'
 MIN_MEETINGS = 3
+_SURVEY_LOCK = threading.Lock()
 MP4_EPOCH = datetime(1904, 1, 1, tzinfo=timezone.utc)
 E4_SENSORS = ('ACC', 'BVP', 'TEMP', 'EDA')
 
@@ -568,11 +570,12 @@ def append_survey(folder: Path, badge: str, answers: list[int]) -> None:
     if len(answers) != len(SURVEY_ITEMS) or not all(isinstance(a, int) and 1 <= a <= 7 for a in answers):
         raise ValueError('Answer every item from 1 to 7')
     path = folder / 'survey.csv'
-    if badge in set(load_survey(folder)['Badge_Name']):
-        raise ValueError(f'{badge} already answered this survey')
-    new = not path.exists()
-    with path.open('a', newline='', encoding='utf-8') as handle:
-        writer = csv.writer(handle)
-        if new:
-            writer.writerow(SURVEY_FIELDS)
-        writer.writerow([badge, *answers, datetime.now(timezone.utc).isoformat()])
+    with _SURVEY_LOCK:
+        if badge in set(load_survey(folder)['Badge_Name']):
+            raise ValueError(f'{badge} already answered this survey')
+        new = not path.exists()
+        with path.open('a', newline='', encoding='utf-8') as handle:
+            writer = csv.writer(handle)
+            if new:
+                writer.writerow(SURVEY_FIELDS)
+            writer.writerow([badge, *answers, datetime.now(timezone.utc).isoformat()])

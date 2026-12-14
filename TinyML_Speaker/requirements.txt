@@ -5,3 +5,4 @@ bleak>=0.22,<3
 pytest>=7,<9
 matplotlib>=3.8,<4
 opencv-python-headless>=4.8,<5
+qrcode>=7.4,<9
