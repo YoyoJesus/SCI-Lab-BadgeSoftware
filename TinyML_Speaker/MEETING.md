@@ -76,6 +76,11 @@ time all sources share:
 - **Badges**, from replayed 500 ms speaker labels: speaking fraction, turns and
   speaker switches per minute, mean turn length, Gini and entropy of speaking
   time, and per person speaking share, turns, mean sound, and badge motion.
+  Wear badges pinned to shirts. The detector expects the wearer's speech to be
+  several times louder than the room. On November 20, 2026, the badges were left
+  on the table, and speech barely rose above silence, so a speaker was detected in
+  0.6% of the meeting. `meeting-features` warns when a meeting falls below 10%;
+  treat that meeting's speaking features as unreliable.
 - **Main person**: their speaking share, turns per minute, and speaking share
   relative to the other participants' average.
 - **E4**, for the main person: heart rate mean and spread and RMSSD from BVP peaks,
